@@ -15276,6 +15276,7 @@ packages:
   - pysqa
   - pandas
   - black
+  - aiflow[discovery] ; extra == 'ai'
   - keyring ; extra == 'ai'
   - claude-agent-sdk>=0.2.190,<0.3 ; extra == 'ai'
   - sqlalchemy>=2.1 ; extra == 'database'
