@@ -9,3 +9,6 @@
 /.pixi/
 
 .DS_Store
+
+# local notebooks, not part of the repository
+/notebooks_local/
