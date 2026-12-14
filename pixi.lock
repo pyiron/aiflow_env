@@ -15353,6 +15353,7 @@ packages:
   - pydantic>=2 ; extra == 'deepagents'
   - langchain-anthropic ; extra == 'deepagents'
   - langchain-openai ; extra == 'deepagents'
+  - openai ; extra == 'deepagents'
   - aiflow[gui,deepagents] ; extra == 'all'
   requires_python: '>=3.12'
 - pypi: ./aiflow/evals
