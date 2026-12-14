@@ -37,6 +37,7 @@ coverage = "*"
 # exact pins of ruff (it must match aiflow/.pre-commit-config.yaml), zensical and
 # pytest-markdown-docs (under [pypi-dependencies]).
 pytest = ">=8"
+hypothesis = "*"  # property tests (aiflow `test` group)
 lxml = "*"
 pre-commit = "*"
 ruff = "==0.17.5"
