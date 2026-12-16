@@ -15395,6 +15395,7 @@ packages:
   - matgl ; extra == 'ml'
   - python-ace ; extra == 'ml'
   - scikit-learn ; extra == 'ml'
+  - setuptools<82 ; extra == 'ml'
   - tensorpotential ; extra == 'ml'
   - assyst ; extra == 'assyst'
   - gpaw ; extra == 'gpaw'
