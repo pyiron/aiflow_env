@@ -1,12 +1,18 @@
 name: Update pixi lock
 
-# Installs the workspace against the current main of aiflow and aiflow_nodes
-# and runs their checks in it.  Neither repository's CI uses this workspace,
-# so a pixi.lock or pixi.toml that has fallen behind them (a new dependency,
-# a renamed extra) shows up here instead of on the next `pixi install`.
+# Updates pixi.lock to the newest versions pixi.toml allows, against the
+# current main of aiflow and aiflow_nodes, runs their checks in the updated
+# environment and, if they pass, opens a pull request with the new lock (or
+# refreshes the open one).  Does nothing if the lock is already up to date.
 
 on:
   workflow_dispatch:
+
+# Runs share the update-pixi-lock branch.
+concurrency: update-pixi-lock
+
+permissions:
+  contents: read
 
 jobs:
   workspace:
@@ -17,9 +23,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          #ref: ${{ github.event.pull_request.head.ref }} # Check out the head of the actual branch, not the PR
-          fetch-depth: 0 # otherwise, you will fail to push refs to dest repo
-          token: ${{ secrets.DEPENDABOT_WORKFLOW_TOKEN }}
+          ref: main
+          # The last step authenticates with its own token.
+          persist-credentials: false
       # pyiron/aiflow is private: AIFLOW_READ is a token that can read it, as
       # in aiflow_nodes' CI.
       - uses: actions/checkout@v7
@@ -31,23 +37,30 @@ jobs:
         with:
           repository: pyiron/aiflow_nodes
           path: aiflow_nodes
-      # locked: fails when pixi.lock no longer matches pixi.toml and the
-      # packages' metadata; re-lock with `pixi install` and commit pixi.lock.
-      - id: install
-        uses: prefix-dev/setup-pixi@v0.11.2
+      - uses: prefix-dev/setup-pixi@v0.11.2
         with:
           pixi-version: v0.83.0
-          locked: false
-          cache: true
-      - name: UpdateLock commit
+          run-install: false
+          cache: false  # nothing is installed yet; don't touch the nightly's cache
+      - name: Update pixi.lock
+        id: update
         run: |
-          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
-          git add pixi.lock
-          git commit -m "Update lockfile" 
+          pixi update --no-install
+          if git diff --quiet -- pixi.lock; then
+            echo "pixi.lock is already up to date." >> "$GITHUB_STEP_SUMMARY"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      # The steps below are skipped when the lock did not change.
+      - name: Install the updated environment
+        id: install
+        if: ${{ steps.update.outputs.changed == 'true' }}
+        run: pixi install --locked
       # Every `pixi run` names the workspace manifest: aiflow_nodes has a pixi
       # manifest of its own, which pixi would otherwise pick inside it.
       - name: aiflow tests
+        if: ${{ steps.install.outcome == 'success' }}
         working-directory: aiflow
         run: >-
           pixi run --manifest-path ../pixi.toml python -m pytest -q
@@ -68,13 +81,30 @@ jobs:
       - name: aiflow docs
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: aiflow
-        run: pixi run --manifest-path ../pixi.toml mkdocs build --strict
+        # aiflow builds its site with Zensical; gen_ref_pages.py writes the
+        # API reference pages it reads (see aiflow's AGENTS.md, "Docs").
+        run: |
+          pixi run --manifest-path ../pixi.toml python docs/gen_ref_pages.py
+          pixi run --manifest-path ../pixi.toml zensical build --strict
       - name: aiflow_nodes tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: aiflow_nodes
         run: pixi run --manifest-path ../pixi.toml python -m pytest -q tests
-      - name: UpdateLock push
-        uses: ad-m/github-push-action@master
-        with:
-          github_token: ${{ secrets.DEPENDABOT_WORKFLOW_TOKEN }}
-          branch: ${{ github.event.pull_request.head.ref }}
+      # Only if every check passed.  The token is not GITHUB_TOKEN, whose pull
+      # requests don't trigger the consistency check.
+      - name: Open or refresh the pull request
+        if: ${{ steps.install.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ secrets.DEPENDABOT_WORKFLOW_TOKEN }}
+          BRANCH: update-pixi-lock
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -m "Update pixi.lock" -- pixi.lock
+          gh auth setup-git
+          git push --force origin "$BRANCH"
+          if [ -z "$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[].number')" ]; then
+            gh pr create --head "$BRANCH" --base main --title "Update pixi.lock" \
+              --body "\`pixi update\` against the current main of aiflow and aiflow_nodes. Their checks passed in the updated environment: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          fi
